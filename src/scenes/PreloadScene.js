@@ -23,16 +23,16 @@ class PreloadScene extends Phaser.Scene {
     this.load.audio("click", "assets/soundEffects/click.mp3");
 
     //Animations
-    //Fly
-    this.load.spritesheet("playerFly", "assets/playerFly.png", {
-      frameHeight: 24,
-      frameWidth: 58,
+    //Idle
+    this.load.spritesheet("playerIdle", "assets/idle.png", {
+      frameHeight: 32,
+      frameWidth: 32,
     });
 
     //Attack
-    this.load.spritesheet("playerAttack", "assets/playerAttack.png", {
-      frameHeight: 24,
-      frameWidth: 58,
+    this.load.spritesheet("playerAttack", "assets/attack.png", {
+      frameHeight: 32,
+      frameWidth: 32,
     });
   }
   create() {

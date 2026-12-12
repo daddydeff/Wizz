@@ -20,12 +20,10 @@ class PlayScene extends BaseScene {
     this.playMusic.play();
 
     //animations
-    //fly
-    this.createFlyAnim();
+    //idle
+    this.createIdleAnim();
     //attack
     this.createAttackAnim();
-    //chill
-    this.createChillAnim();
     //player Sprites
     this.createP1Sprite();
     this.createP2Sprite();
@@ -79,15 +77,15 @@ class PlayScene extends BaseScene {
     this.star.body.setAllowGravity(false);
   }
 
-  createFlyAnim() {
+  createIdleAnim() {
     this.anims.create({
-      key: "fly",
-      frames: this.anims.generateFrameNumbers("playerFly", {
+      key: "idle",
+      frames: this.anims.generateFrameNumbers("playerIdle", {
         start: 0,
-        end: 2,
+        end: 3,
       }),
-      frameRate: 16,
-      repeat: 2,
+      frameRate: 8,
+      repeat: -1,
     });
   }
 
@@ -96,19 +94,7 @@ class PlayScene extends BaseScene {
       key: "attack",
       frames: this.anims.generateFrameNumbers("playerAttack", {
         start: 0,
-        end: 2,
-      }),
-      frameRate: 16,
-      repeat: 0,
-    });
-  }
-
-  createChillAnim() {
-    this.anims.create({
-      key: "chill",
-      frames: this.anims.generateFrameNumbers("playerFly", {
-        start: 0,
-        end: 0,
+        end: 6,
       }),
       frameRate: 16,
       repeat: 0,
@@ -120,12 +106,14 @@ class PlayScene extends BaseScene {
       .sprite(
         this.config.player1position.x,
         this.config.player1position.y,
-        "playerFly",
-        "assets/playerFly.png"
+        "playerIdle"
       )
-      .setScale(4);
+      .setScale(4)
+      // idle.png is drawn facing left, attack.png facing right
+      .setFlipX(true);
 
-    this.player.setBodySize(this.player.width * 0.25, this.player.height * 0.7);
+    this.player.setBodySize(14, 22).setOffset(9, 4);
+    this.player.play("idle");
     this.player.setTint(0xff0000);
     // this.player.body.setAllowGravity(false);
   }
@@ -135,16 +123,12 @@ class PlayScene extends BaseScene {
       .sprite(
         this.config.player2position.x,
         this.config.player2position.y,
-        "playerFly",
-        "assets/playerFly.png"
+        "playerIdle"
       )
-      .setScale(4)
-      .setFlipX(true);
+      .setScale(4);
 
-    this.player2.setBodySize(
-      this.player2.width * 0.26,
-      this.player2.height * 0.7
-    );
+    this.player2.setBodySize(14, 22).setOffset(9, 4);
+    this.player2.play("idle");
 
     this.player2.setTint(0x001aff);
     // this.player2.body.setAllowGravity(false);
@@ -269,7 +253,7 @@ class PlayScene extends BaseScene {
 
   playerOutiseChecker() {
     if (
-      this.player.getBounds().bottom >= this.config.height ||
+      this.player.body.bottom >= this.config.height ||
       this.player.y <= 15 ||
       this.player.x >= this.config.width - 25 ||
       this.player.x <= 15
@@ -278,7 +262,7 @@ class PlayScene extends BaseScene {
 
       this.createWinnerP2();
     } else if (
-      this.player2.getBounds().bottom >= this.config.height ||
+      this.player2.body.bottom >= this.config.height ||
       this.player2.y <= 15 ||
       this.player2.x >= this.config.width - 25 ||
       this.player2.x <= 15
@@ -292,8 +276,8 @@ class PlayScene extends BaseScene {
     this.player.body.velocity.y = this.velocityY;
     this.player.body.velocity.x = -150;
 
-    this.player.setFlipX(true);
-    this.player.play("fly");
+    this.player.setFlipX(false);
+    this.player.play("idle", true);
     this.birdFlapSE();
   }
 
@@ -301,8 +285,8 @@ class PlayScene extends BaseScene {
     this.player.body.velocity.y = this.velocityY;
     this.player.body.velocity.x = 150;
 
-    this.player.setFlipX(false);
-    this.player.play("fly");
+    this.player.setFlipX(true);
+    this.player.play("idle", true);
     this.birdFlapSE();
   }
   P1attack() {
@@ -312,10 +296,10 @@ class PlayScene extends BaseScene {
 
     this.player.play("attack");
 
-    this.player.on("animationcomplete", () => {
-      this.player.play("chill");
+    this.player.once("animationcomplete-attack", () => {
+      this.player.play("idle");
 
-      this.player.setFlipX(false);
+      this.player.setFlipX(true);
     });
   }
   //Player 2
@@ -323,8 +307,8 @@ class PlayScene extends BaseScene {
     this.player2.body.velocity.y = this.velocityY;
     this.player2.body.velocity.x = -150;
 
-    this.player2.setFlipX(true);
-    this.player2.play("fly");
+    this.player2.setFlipX(false);
+    this.player2.play("idle", true);
     this.birdFlapSE();
   }
 
@@ -332,8 +316,8 @@ class PlayScene extends BaseScene {
     this.player2.body.velocity.y = this.velocityY;
     this.player2.body.velocity.x = 150;
 
-    this.player2.setFlipX(false);
-    this.player2.play("fly");
+    this.player2.setFlipX(true);
+    this.player2.play("idle", true);
     this.birdFlapSE();
   }
   P2attack() {
@@ -345,9 +329,9 @@ class PlayScene extends BaseScene {
 
     this.player2.play("attack");
 
-    this.player2.on("animationcomplete", () => {
-      this.player2.play("chill");
-      this.player2.setFlipX(true);
+    this.player2.once("animationcomplete-attack", () => {
+      this.player2.play("idle");
+      this.player2.setFlipX(false);
     });
   }
 }
