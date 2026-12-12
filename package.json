@@ -1,10 +1,9 @@
 {
   "name": "wizz",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "Two-player wizard duel game made with Phaser 3",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "npm run build",
     "build": "webpack --config webpack.prod.js",
     "dev": "webpack serve --config webpack.common.js"
   },
@@ -17,7 +16,6 @@
   "devDependencies": {
     "@babel/core": "^7.11.6",
     "babel-loader": "^10.1.1",
-    "babel-preset-env": "^1.7.0",
     "clean-webpack-plugin": "^4.0.0",
     "copy-webpack-plugin": "^13.0.1",
     "html-webpack-plugin": "^5.6.8",
@@ -28,5 +26,6 @@
   },
   "engines": {
     "node": ">=26"
-  }
+  },
+  "private": true
 }

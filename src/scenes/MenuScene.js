@@ -1,4 +1,5 @@
 import BaseScene from "./BaseScene";
+import { textStyle } from "./textStyles";
 
 class MenuScene extends BaseScene {
   constructor(config) {
@@ -13,31 +14,38 @@ class MenuScene extends BaseScene {
 
   create() {
     super.create();
+    this.createTitleScreen();
 
-    this.menuMusic = this.sound.add("menuMusic", { loop: false });
-    this.click = this.sound.add("click", { loop: false });
-    this.menuMusic.play();
+    this.playMusicTrack("menuMusic");
 
-    this.createMenu(this.menu, (menuItem) => this.setupMenuEvent(menuItem));
+    // Under the logo, in the open sky left of the castle
+    const x = 345;
+    this.createMenu(this.menu, (item) => this.scene.start(item.scene), {
+      x,
+      y: 360,
+      spacing: 100,
+      style: textStyle({ fontSize: "80px" }),
+    });
+
+    this.add
+      .text(
+        x,
+        this.config.height - 40,
+        "Arrows or W/S to choose · Enter to select · M to mute",
+        textStyle({ fontSize: "26px", strokeThickness: 6 })
+      )
+      .setOrigin(0.5);
   }
 
-  setupMenuEvent(menuItem) {
-    const textGO = menuItem.textGO;
-    textGO.setInteractive();
-
-    textGO.on("pointerover", () => {
-      textGO.setStyle({ fontSize: "105px", fill: "#fffafa" });
-    });
-    textGO.on("pointerout", () => {
-      textGO.setStyle({ fontSize: "100px", fill: "#000000" });
-    });
-
-    textGO.on("pointerup", () => {
-      this.click.play();
-      this.menuMusic.stop();
-
-      menuItem.scene && this.scene.start(menuItem.scene);
-    });
+  createTitleScreen() {
+    const title = this.add.image(...this.screenCenter, "titleScreen");
+    // Cover the whole screen, cropping the sides evenly
+    title.setScale(
+      Math.max(
+        this.config.width / title.width,
+        this.config.height / title.height
+      )
+    );
   }
 }
 

@@ -1,18 +1,19 @@
 import Phaser from "phaser";
-// import MenuScene from "./MenuScene";
+
+const MUTE_KEY = "wizz-muted";
 
 class PreloadScene extends Phaser.Scene {
   constructor() {
     super("PreloadScene");
   }
+
   preload() {
     this.load.image("bg", "assets/bg.png");
-    this.load.image("star", "assets/star.png");
-    this.load.image("hitbox", "assets/hitbox.png");
-    this.load.image("hitbox2", "assets/hitbox2.png");
+    this.load.image("titleScreen", "assets/TitleScreen.png");
     this.load.image("back", "assets/back.png");
-    this.load.image("tutorial", "assets/tutorialIMG.png");
-    this.load.image("credits", "assets/creditsIMG.png");
+    // Magic crystals placed by attacks
+    this.load.image("p1-crystal", "assets/crystal_purple.png");
+    this.load.image("p2-crystal", "assets/crystal_green.png");
     //Music
     this.load.audio("menuMusic", "assets/music/menu.mp3");
     this.load.audio("playMusic", "assets/music/play.mp3");
@@ -20,24 +21,63 @@ class PreloadScene extends Phaser.Scene {
     this.load.audio("birdFlap", "assets/soundEffects/birdFlap.mp3");
     this.load.audio("blockHit", "assets/soundEffects/blockHit.mp3");
     this.load.audio("blockPlaced", "assets/soundEffects/blockPlaced.mp3");
+    this.load.audio("wallHit", "assets/soundEffects/wallHit.mp3");
     this.load.audio("click", "assets/soundEffects/click.mp3");
 
-    //Animations
-    //Idle
-    this.load.spritesheet("playerIdle", "assets/idle.png", {
-      frameHeight: 32,
-      frameWidth: 32,
-    });
+    // Wizards: player 2's green sheets are made by tools/recolor.py
+    const frame = { frameWidth: 32, frameHeight: 32 };
+    this.load.spritesheet("p1-idle", "assets/idle.png", frame);
+    this.load.spritesheet("p1-attack", "assets/attack.png", frame);
+    this.load.spritesheet("p2-idle", "assets/idle_green.png", frame);
+    this.load.spritesheet("p2-attack", "assets/attack_green.png", frame);
+  }
 
-    //Attack
-    this.load.spritesheet("playerAttack", "assets/attack.png", {
-      frameHeight: 32,
-      frameWidth: 32,
+  create() {
+    this.createAnimations();
+    this.createSparkTexture();
+    this.game.muted = localStorage.getItem(MUTE_KEY) === "1";
+    this.sound.mute = this.game.muted;
+
+    // Text drawn before the font loads would use a fallback font
+    document.fonts
+      .load('64px "Jacquard 12"')
+      .catch(() => {})
+      .then(() => this.scene.start("MenuScene"));
+  }
+
+  // Animations are global, so every scene can use these
+  createAnimations() {
+    ["p1", "p2"].forEach((id) => {
+      this.anims.create({
+        key: `${id}-idle`,
+        frames: this.anims.generateFrameNumbers(`${id}-idle`, {
+          start: 0,
+          end: 3,
+        }),
+        frameRate: 8,
+        repeat: -1,
+      });
+      this.anims.create({
+        key: `${id}-attack`,
+        frames: this.anims.generateFrameNumbers(`${id}-attack`, {
+          start: 0,
+          end: 6,
+        }),
+        frameRate: 16,
+        repeat: 0,
+      });
     });
   }
-  create() {
-    this.scene.start("MenuScene");
+
+  // A 2x2 white square for sparkles and bursts, tinted when used
+  createSparkTexture() {
+    this.make
+      .graphics({ add: false })
+      .fillStyle(0xffffff)
+      .fillRect(0, 0, 2, 2)
+      .generateTexture("spark", 2, 2);
   }
 }
 
+export { MUTE_KEY };
 export default PreloadScene;

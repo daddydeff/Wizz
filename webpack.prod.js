@@ -7,8 +7,9 @@ module.exports = merge(common, {
   mode: 'production',
   devtool: false,
   performance: {
-    maxEntrypointSize: 90000,
-    maxAssetSize: 900000
+    // Phaser, the music and the background are large by nature
+    maxEntrypointSize: 1500000,
+    maxAssetSize: 2500000
   },
   optimization: {
     minimizer: [

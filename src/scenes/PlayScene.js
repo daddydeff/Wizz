@@ -1,338 +1,384 @@
+import Phaser from "phaser";
 import BaseScene from "./BaseScene";
+import { textStyle, PLAYER_COLORS } from "./textStyles";
+
+// Best of 5: the first player to win 3 rounds wins the match
+const ROUNDS_TO_WIN = 3;
+const COUNTDOWN = ["3", "2", "1", "Start!"];
+const BG_SCROLL_SPEED = 25; // pixels per second
+
+const FLAP_VELOCITY = { x: 150, y: -400 };
+const ATTACK_COOLDOWN = 600; // ms between attacks
+const CRYSTAL_LIFETIME = 3000; // ms before a crystal fades away
+const CRYSTAL_DISTANCE = 80; // from the wizard to the crystal's centre
+// A player is out once the centre of their body is this far past an edge.
+// Raise it to make the arena more forgiving, lower it to make it harsher.
+const EDGE_GRACE = 0;
+
+// Both players work the same way; only these settings differ.
+// crystalSide: -1 places crystals to the left, 1 to the right.
+// detune: shifts the pitch of their sounds so the players sound different.
+const PLAYERS = [
+  {
+    id: "p1",
+    keys: { left: "A", right: "D", attack: "S" },
+    spawnX: 0.1,
+    facing: "right",
+    crystalSide: -1,
+    detune: 0,
+  },
+  {
+    id: "p2",
+    keys: { left: "J", right: "L", attack: "K" },
+    spawnX: 0.9,
+    facing: "left",
+    crystalSide: 1,
+    detune: 300,
+  },
+];
 
 class PlayScene extends BaseScene {
   constructor(config) {
-    super("PlayScene", { ...config, canGoBack: true });
+    super("PlayScene", {
+      ...config,
+      canGoBack: true,
+      pausable: true,
+      scrollingBackground: true,
+    });
 
-    this.player = null;
-    this.player2 = null;
-    this.hitbox = null;
-    this.hitbox2 = null;
+    // Kept outside init() so the background doesn't jump between rounds
+    this.bgScrollX = 0;
+  }
 
-    this.velocityY = -400;
+  // data comes from scene.restart() between rounds; starting the scene
+  // from the menu passes nothing, which begins a new match
+  init(data) {
+    this.score = data.score || { p1: 0, p2: 0 };
+    this.round = data.round || 1;
+    this.roundActive = false; // players can move
+    this.roundOver = false; // the round has been decided
   }
 
   create() {
     super.create();
-    this.createStar();
-    //Music
-    this.playMusic = this.sound.add("playMusic", { loop: false });
-    this.playMusic.play();
+    // Music keeps playing between rounds instead of restarting
+    this.playMusicTrack("playMusic");
 
-    //animations
-    //idle
-    this.createIdleAnim();
-    //attack
-    this.createAttackAnim();
-    //player Sprites
-    this.createP1Sprite();
-    this.createP2Sprite();
-    //Player Hitboxes
-    this.createP1Hitbox();
-    this.createP2Hitbox();
-    //collider
-    this.createP1HitboxOnP2();
-    this.createP2HitboxOnP1();
-    // Score
+    this.players = PLAYERS.map((def) => this.createPlayer(def));
+    this.players.forEach((player) => {
+      // Touching the other player's crystal loses the round;
+      // you can pass through your own
+      this.physics.add.overlap(player.crystal, this.opponentOf(player).sprite, () =>
+        this.endRound(player, "crystal")
+      );
+      this.handleInputs(player);
+    });
 
-    //Controls
-    this.handleP1Inputs();
-    this.handleP2Inputs();
-    //
+    this.burst = this.add.particles("spark").createEmitter({
+      speed: { min: 120, max: 380 },
+      angle: { min: 0, max: 360 },
+      scale: { start: 3, end: 0 },
+      lifespan: 700,
+      on: false,
+    });
+
+    this.createScoreText();
+    ["ESC", "P"].forEach((key) =>
+      this.input.keyboard.on(`keydown-${key}`, () => this.pauseGame())
+    );
+
+    this.startCountdown();
   }
 
-  update() {
-    this.playerOutiseChecker();
-  }
-  // Create functions
-  // Sound Effects
-  birdFlapSE() {
-    this.birdFlap = this.sound.add("birdFlap", { loop: false });
-    this.birdFlap.play();
-  }
-  blockPlacedSE() {
-    this.blockPlaced = this.sound.add("blockPlaced", { loop: false });
-    this.blockPlaced.play();
-  }
-  // onHitSE() {
-  //   this.blockHit = this.sound.add("blockHit", { loop: false });
-  //   this.blockHit.play();
-  // }
-  // onHitSEStopp() {
-  //   this.blockHit = this.sound.add("blockHit", { loop: false });
-  //   this.blockHit.stop();
-  // }
+  update(time, delta) {
+    this.bgScrollX += (BG_SCROLL_SPEED * delta) / 1000;
+    this.background.tilePositionX = this.bgScrollX;
 
-  //GameLogic
-  createBG() {
-    this.add.image(0, 0, "bg").setOrigin(0);
+    if (!this.roundActive) return;
+    const out = this.players.filter((player) => this.isOutOfBounds(player));
+    if (out.length === 2) this.endRound(null, "edge");
+    else if (out.length === 1) this.endRound(this.opponentOf(out[0]), "edge");
   }
-  createStar() {
-    this.star = this.physics.add
-      .image(500, 100, "star")
-      .setScale(2)
-      .setVisible(false)
+
+  // Players
+
+  createPlayer(def) {
+    const sprite = this.physics.add
+      .sprite(def.spawnX * this.config.width, this.config.height / 2, `${def.id}-idle`)
       .setScale(4);
+    sprite.setBodySize(14, 22).setOffset(9, 4);
+    sprite.play(`${def.id}-idle`);
 
-    this.star.body.setAllowGravity(false);
+    const player = {
+      id: def.id,
+      def,
+      sprite,
+      crystal: this.createCrystal(def),
+      nextAttackAt: 0,
+    };
+    this.setFacing(player, def.facing);
+    return player;
   }
 
-  createIdleAnim() {
-    this.anims.create({
-      key: "idle",
-      frames: this.anims.generateFrameNumbers("playerIdle", {
-        start: 0,
-        end: 3,
-      }),
-      frameRate: 8,
-      repeat: -1,
+  opponentOf(player) {
+    return this.players.find((other) => other !== player);
+  }
+
+  // idle.png is drawn facing left, so facing right means flipping it
+  setFacing(player, facing) {
+    player.facing = facing;
+    player.sprite.setFlipX(facing === "right");
+  }
+
+  isOutOfBounds(player) {
+    const { x, y } = player.sprite.body.center;
+    const { width, height } = this.config;
+    return (
+      x < -EDGE_GRACE ||
+      y < -EDGE_GRACE ||
+      x > width + EDGE_GRACE ||
+      y > height + EDGE_GRACE
+    );
+  }
+
+  handleInputs(player) {
+    const { keys } = player.def;
+    const keyboard = this.input.keyboard;
+    keyboard.on(`keydown-${keys.left}`, () => this.flap(player, -1));
+    keyboard.on(`keydown-${keys.right}`, () => this.flap(player, 1));
+    keyboard.on(`keydown-${keys.attack}`, () => this.attack(player));
+  }
+
+  // dir: -1 for left, 1 for right
+  flap(player, dir) {
+    if (!this.roundActive) return;
+    player.sprite.body.setVelocity(dir * FLAP_VELOCITY.x, FLAP_VELOCITY.y);
+    this.setFacing(player, dir > 0 ? "right" : "left");
+    player.sprite.play(`${player.id}-idle`, true);
+    this.sound.play("birdFlap", { detune: player.def.detune });
+  }
+
+  attack(player) {
+    if (!this.roundActive || this.time.now < player.nextAttackAt) return;
+    player.nextAttackAt = this.time.now + ATTACK_COOLDOWN;
+
+    this.sound.play("blockPlaced", { detune: player.def.detune });
+    // attack.png is drawn facing right: turn toward the crystal
+    player.sprite.setFlipX(player.def.crystalSide < 0);
+    player.sprite.play(`${player.id}-attack`);
+    player.sprite.once(`animationcomplete-${player.id}-attack`, () => {
+      player.sprite.play(`${player.id}-idle`);
+      this.setFacing(player, player.facing);
     });
+
+    this.placeCrystal(player);
   }
 
-  createAttackAnim() {
-    this.anims.create({
-      key: "attack",
-      frames: this.anims.generateFrameNumbers("playerAttack", {
-        start: 0,
-        end: 6,
-      }),
-      frameRate: 16,
-      repeat: 0,
-    });
-  }
+  // Crystals
 
-  createP1Sprite() {
-    this.player = this.physics.add
-      .sprite(
-        this.config.player1position.x,
-        this.config.player1position.y,
-        "playerIdle"
-      )
+  // A crystal that knocks out the other player on touch. It is hidden
+  // until its owner attacks, and fades away after CRYSTAL_LIFETIME.
+  createCrystal(def) {
+    // 28x44 art at 4x: the same pixel size as the wizards
+    const crystal = this.physics.add
+      .image(0, 0, `${def.id}-crystal`)
       .setScale(4)
-      // idle.png is drawn facing left, attack.png facing right
-      .setFlipX(true);
-
-    this.player.setBodySize(14, 22).setOffset(9, 4);
-    this.player.play("idle");
-    this.player.setTint(0xff0000);
-    // this.player.body.setAllowGravity(false);
-  }
-
-  createP2Sprite() {
-    this.player2 = this.physics.add
-      .sprite(
-        this.config.player2position.x,
-        this.config.player2position.y,
-        "playerIdle"
-      )
-      .setScale(4);
-
-    this.player2.setBodySize(14, 22).setOffset(9, 4);
-    this.player2.play("idle");
-
-    this.player2.setTint(0x001aff);
-    // this.player2.body.setAllowGravity(false);
-  }
-
-  createP1Hitbox() {
-    this.hitbox = this.physics.add
-      .image(
-        this.config.player1position.x - 200,
-        this.config.player1position.y,
-        "hitbox"
-      )
-      .setScale(8)
       .setVisible(false);
+    crystal.body.setAllowGravity(false).setImmovable(true);
+    crystal.body.enable = false;
 
-    this.hitbox.body.setAllowGravity(false);
-  }
-  createP2Hitbox() {
-    this.hitbox2 = this.physics.add
-      .image(
-        this.config.player2position.x + 200,
-        this.config.player2position.y,
-        "hitbox2"
-      )
-      .setScale(8)
-      .setVisible(false);
+    // Sparkles drifting up from the crystal
+    crystal.sparkles = this.add.particles("spark").createEmitter({
+      emitZone: {
+        type: "random",
+        source: new Phaser.Geom.Rectangle(-44, -70, 88, 140),
+      },
+      speedY: { min: -40, max: -15 },
+      speedX: { min: -8, max: 8 },
+      scale: { start: 2, end: 0 },
+      alpha: { start: 1, end: 0 },
+      lifespan: 800,
+      frequency: 90,
+      tint: PLAYER_COLORS[def.id].sparkle,
+      on: false,
+    });
+    crystal.sparkles.startFollow(crystal);
 
-    this.hitbox2.body.setAllowGravity(false);
+    return crystal;
   }
 
-  createP1HitboxOnP2() {
-    this.physics.add.collider(
-      this.hitbox,
-      this.player2,
-      this.createWinnerP1,
-      null,
-      this
-    );
-  }
-  createP2HitboxOnP1() {
-    this.physics.add.collider(
-      this.hitbox2,
-      this.player,
-      this.createWinnerP2,
-      null,
-      this
+  placeCrystal(player) {
+    const { crystal, sprite } = player;
+    const x = sprite.x + player.def.crystalSide * CRYSTAL_DISTANCE;
+    const y = sprite.y;
+
+    this.tweens.killTweensOf(crystal);
+    if (crystal.expireTimer) crystal.expireTimer.remove();
+
+    crystal.setPosition(x, y).setVisible(true).setAlpha(1).setScale(4.6);
+    crystal.body.enable = true;
+    crystal.body.reset(x, y);
+    crystal.sparkles.on = true;
+
+    // Pop in, then shimmer
+    this.tweens.add({
+      targets: crystal,
+      scale: 4,
+      duration: 150,
+      ease: "Back.easeOut",
+    });
+    this.tweens.add({
+      targets: crystal,
+      alpha: 0.8,
+      duration: 700,
+      yoyo: true,
+      repeat: -1,
+      ease: "Sine.easeInOut",
+    });
+
+    crystal.expireTimer = this.time.delayedCall(CRYSTAL_LIFETIME, () =>
+      this.expireCrystal(crystal)
     );
   }
 
-  createWinnerP1() {
-    this.player2.setTint(0x000000);
-    this.hitbox2.setTint(0x000000);
-    this.star.setTint(0xff0000);
-    this.star.setVisible(true);
-
-    this.time.addEvent({
-      delay: 1,
-      callback: () => {
-        this.playMusic.stop();
-      },
-      loop: false,
-    });
-
-    this.time.addEvent({
-      delay: 100,
-      callback: () => {
-        this.physics.pause();
-      },
-      loop: false,
-    });
-
-    this.time.addEvent({
-      delay: 1000,
-      callback: () => {
-        this.scene.restart();
-      },
-      loop: false,
-    });
-  }
-  createWinnerP2() {
-    this.player.setTint(0x000000);
-    this.hitbox.setTint(0x000000);
-    this.star.setTint(0x001aff);
-    this.star.setVisible(true);
-
-    this.time.addEvent({
-      delay: 10,
-      callback: () => {
-        this.playMusic.stop();
-      },
-      loop: false,
-    });
-
-    this.time.addEvent({
-      delay: 100,
-      callback: () => {
-        this.physics.pause();
-      },
-      loop: false,
-    });
-
-    this.time.addEvent({
-      delay: 1000,
-      callback: () => {
-        this.scene.restart();
-      },
-      loop: false,
+  // Harmless from the moment it starts fading
+  expireCrystal(crystal) {
+    crystal.body.enable = false;
+    crystal.sparkles.on = false;
+    this.tweens.killTweensOf(crystal);
+    this.tweens.add({
+      targets: crystal,
+      alpha: 0,
+      duration: 300,
+      onComplete: () => crystal.setVisible(false),
     });
   }
 
-  handleP1Inputs() {
-    this.input.keyboard.on("keydown-A", this.P1flapL, this);
-    this.input.keyboard.on("keydown-D", this.P1flapR, this);
-    this.input.keyboard.on("keydown-S", this.P1attack, this);
+  // Score, countdown and banners
+
+  createScoreText() {
+    const style = textStyle({ fontSize: "56px" });
+    const y = 44;
+    const [cx] = this.screenCenter;
+
+    this.add.text(cx, y, `Round ${this.round}`, style).setOrigin(0.5);
+    this.scoreTexts = {};
+    [
+      ["p1", cx - 160],
+      ["p2", cx + 160],
+    ].forEach(([id, x]) => {
+      this.scoreTexts[id] = this.add
+        .text(x, y, String(this.score[id]), {
+          ...style,
+          fill: PLAYER_COLORS[id].text,
+        })
+        .setOrigin(0.5);
+    });
   }
 
-  handleP2Inputs() {
-    this.input.keyboard.on("keydown-J", this.P2flapL, this);
-    this.input.keyboard.on("keydown-L", this.P2flapR, this);
-    this.input.keyboard.on("keydown-K", this.P2attack, this);
+  // Large text in the middle of the screen
+  showBanner(text, fill) {
+    if (this.banner) this.banner.destroy();
+    this.banner = this.add
+      .text(
+        ...this.screenCenter,
+        text,
+        textStyle({ fontSize: "130px", align: "center", ...(fill && { fill }) })
+      )
+      .setOrigin(0.5)
+      .setDepth(10);
+    return this.banner;
   }
 
-  playerOutiseChecker() {
-    if (
-      this.player.body.bottom >= this.config.height ||
-      this.player.y <= 15 ||
-      this.player.x >= this.config.width - 25 ||
-      this.player.x <= 15
-    ) {
-      this.player.setTint(0x000000);
+  // Freeze everyone until "Start!" so nobody falls before the round begins
+  startCountdown() {
+    this.physics.pause();
 
-      this.createWinnerP2();
-    } else if (
-      this.player2.body.bottom >= this.config.height ||
-      this.player2.y <= 15 ||
-      this.player2.x >= this.config.width - 25 ||
-      this.player2.x <= 15
-    ) {
-      this.player2.setTint(0x000000);
-      this.createWinnerP1();
+    COUNTDOWN.forEach((text, i) => {
+      this.time.delayedCall(i * 800, () => {
+        this.showBanner(text);
+        if (i === COUNTDOWN.length - 1) {
+          this.physics.resume();
+          this.roundActive = true;
+          this.time.delayedCall(500, () => this.banner.destroy());
+        }
+      });
+    });
+  }
+
+  // Rounds
+
+  // winner: the player who won, or null for a draw (both out together).
+  // cause: "crystal" or "edge", which picks the sound.
+  endRound(winner, cause) {
+    // Can be triggered every frame while a player is out, so only once
+    if (this.roundOver) return;
+    this.roundOver = true;
+    this.roundActive = false;
+
+    this.sound.play(cause === "crystal" ? "blockHit" : "wallHit");
+    this.cameras.main.shake(250, 0.012);
+    const losers = winner ? [this.opponentOf(winner)] : this.players;
+    losers.forEach((player) => this.knockOut(player));
+    this.time.delayedCall(100, () => this.physics.pause());
+
+    if (!winner) {
+      this.showBanner("Draw!");
+      this.time.delayedCall(1500, () =>
+        this.scene.restart({ score: this.score, round: this.round })
+      );
+      return;
     }
-  }
-  //PLayer 1
-  P1flapL() {
-    this.player.body.velocity.y = this.velocityY;
-    this.player.body.velocity.x = -150;
 
-    this.player.setFlipX(false);
-    this.player.play("idle", true);
-    this.birdFlapSE();
-  }
+    this.score[winner.id] += 1;
+    this.scoreTexts[winner.id].setText(String(this.score[winner.id]));
 
-  P1flapR() {
-    this.player.body.velocity.y = this.velocityY;
-    this.player.body.velocity.x = 150;
+    if (this.score[winner.id] >= ROUNDS_TO_WIN) {
+      this.time.delayedCall(1000, () => this.endMatch(winner));
+      return;
+    }
 
-    this.player.setFlipX(true);
-    this.player.play("idle", true);
-    this.birdFlapSE();
-  }
-  P1attack() {
-    this.blockPlacedSE();
-    this.player.setFlipX(true);
-    this.hitbox.setPosition(this.player.x - 80, this.player.y).setVisible(true);
-
-    this.player.play("attack");
-
-    this.player.once("animationcomplete-attack", () => {
-      this.player.play("idle");
-
-      this.player.setFlipX(true);
+    const { name, text } = PLAYER_COLORS[winner.id];
+    this.showBanner(`${name} wins\nthe round!`, text);
+    this.time.delayedCall(1500, () => {
+      this.scene.restart({ score: this.score, round: this.round + 1 });
     });
   }
-  //Player 2
-  P2flapL() {
-    this.player2.body.velocity.y = this.velocityY;
-    this.player2.body.velocity.x = -150;
 
-    this.player2.setFlipX(false);
-    this.player2.play("idle", true);
-    this.birdFlapSE();
+  // Flash white, burst into sparks, then go dark
+  knockOut(player) {
+    const { sprite, crystal } = player;
+    sprite.setTintFill(0xffffff);
+    this.time.delayedCall(90, () => sprite.clearTint().setTint(0x000000));
+    crystal.setTint(0x000000);
+    crystal.sparkles.on = false;
+
+    // Keep the burst on screen even if the player left it
+    const x = Phaser.Math.Clamp(sprite.x, 20, this.config.width - 20);
+    const y = Phaser.Math.Clamp(sprite.y, 20, this.config.height - 20);
+    this.burst.setTint(PLAYER_COLORS[player.id].sparkle);
+    this.burst.explode(40, x, y);
   }
 
-  P2flapR() {
-    this.player2.body.velocity.y = this.velocityY;
-    this.player2.body.velocity.x = 150;
+  endMatch(winner) {
+    const { name, text } = PLAYER_COLORS[winner.id];
+    this.showBanner(`${name} wins!\n${this.score.p1} - ${this.score.p2}`, text);
+    this.add
+      .text(
+        this.screenCenter[0],
+        this.config.height - 60,
+        "Press Enter for a rematch",
+        textStyle({ fontSize: "44px" })
+      )
+      .setOrigin(0.5);
 
-    this.player2.setFlipX(true);
-    this.player2.play("idle", true);
-    this.birdFlapSE();
+    // No data, so init() starts a fresh match
+    this.input.keyboard.once("keydown-ENTER", () => this.scene.restart({}));
   }
-  P2attack() {
-    this.blockPlacedSE();
-    this.player2.setFlipX(false);
-    this.hitbox2
-      .setPosition(this.player2.x + 80, this.player2.y)
-      .setVisible(true);
 
-    this.player2.play("attack");
-
-    this.player2.once("animationcomplete-attack", () => {
-      this.player2.play("idle");
-      this.player2.setFlipX(false);
-    });
+  pauseGame() {
+    this.scene.launch("PauseScene");
+    this.scene.pause();
   }
 }
 

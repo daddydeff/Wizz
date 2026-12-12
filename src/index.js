@@ -4,17 +4,16 @@ import MenuScene from "./scenes/MenuScene";
 import PreloadScene from "./scenes/PreloadScene";
 import TutorialScene from "./scenes/TutorialScene";
 import CreditsScene from "./scenes/CreditsScene";
+import PauseScene from "./scenes/PauseScene";
 
-const WIDTH = 1000;
-const HEIGHT = 600;
-const PLAYER1POSITION = { x: WIDTH / 10, y: HEIGHT / 1.5 };
-const PLAYER2POSITION = { x: WIDTH - 100, y: HEIGHT / 1.5 };
+// The size bg.png and TitleScreen.png were drawn at. The canvas is scaled
+// to fit the browser window.
+const WIDTH = 1280;
+const HEIGHT = 720;
 
 const SHARED_CONFIG = {
   width: WIDTH,
   height: HEIGHT,
-  player1position: PLAYER1POSITION,
-  player2position: PLAYER2POSITION,
 };
 
 const Scenes = [
@@ -23,6 +22,7 @@ const Scenes = [
   PlayScene,
   TutorialScene,
   CreditsScene,
+  PauseScene,
 ];
 
 const createScene = (Scene) => new Scene(SHARED_CONFIG);
@@ -33,6 +33,10 @@ const config = {
   type: Phaser.AUTO,
   ...SHARED_CONFIG,
   pixelArt: true,
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH,
+  },
   physics: {
     default: "arcade",
     arcade: {
