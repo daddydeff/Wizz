@@ -2,7 +2,6 @@ import BaseScene from "./BaseScene";
 import { textStyle } from "./textStyles";
 
 const THANKS = [
-  "Caz Creates Games, for the original sprite and animation",
   "Filip Jerga, for teaching me the basics of Phaser 3",
   "Jacquard 12 font by The Soft Type Project (SIL Open Font License)",
   "Made with Phaser 3",
@@ -23,12 +22,20 @@ class CreditsScene extends BaseScene {
 
     THANKS.forEach((line, i) => {
       this.add
-        .text(width / 2, 250 + i * 66, line, textStyle({ fontSize: "42px" }))
+        .text(width / 2, 260 + i * 66, line, textStyle({ fontSize: "42px" }))
         .setOrigin(0.5);
     });
 
     this.add
-      .text(width / 2, height - 120, "Developed by Deff", textStyle({ fontSize: "84px" }))
+      .text(width / 2, height - 170, "Developed by Deff", textStyle({ fontSize: "84px" }))
+      .setOrigin(0.5);
+    this.add
+      .text(
+        width / 2,
+        height - 90,
+        "Sprites, animations and music by Deff",
+        textStyle({ fontSize: "44px" })
+      )
       .setOrigin(0.5);
 
     // The two wizards on either side of the signature
