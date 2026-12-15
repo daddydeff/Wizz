@@ -6,7 +6,8 @@ class MenuScene extends BaseScene {
     super("MenuScene", config);
 
     this.menu = [
-      { scene: "PlayScene", text: "Play" },
+      { scene: "PlayScene", text: "Play", data: { mode: "pvp" } },
+      { scene: "PlayScene", text: "VS CPU", data: { mode: "cpu" } },
       { scene: "TutorialScene", text: "Tutorial" },
       { scene: "CreditsScene", text: "Credits" },
     ];
@@ -20,10 +21,10 @@ class MenuScene extends BaseScene {
 
     // Under the logo, in the open sky left of the castle
     const x = 345;
-    this.createMenu(this.menu, (item) => this.scene.start(item.scene), {
+    this.createMenu(this.menu, (item) => this.scene.start(item.scene, item.data), {
       x,
-      y: 360,
-      spacing: 100,
+      y: 320,
+      spacing: 88,
       style: textStyle({ fontSize: "80px" }),
     });
 

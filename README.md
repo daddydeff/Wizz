@@ -1,6 +1,6 @@
 # Wizz
 
-A two-player wizard duel, made with [Phaser 3](https://phaser.io/). Both players share one keyboard.
+A two-player wizard duel, made with [Phaser 3](https://phaser.io/). Both players share one keyboard, or play alone against the computer in **VS CPU** mode.
 
 ## How to play
 
@@ -11,6 +11,7 @@ Flap around the arena and cast crystals. If your rival touches your crystal, or 
 | **Player 1** (purple) | A | D | S |
 | **Player 2** (green) | J | L | K |
 
+- In **VS CPU** mode you play Player 1 (purple, A/D/S) and the computer plays the green wizard.
 - You can pass through your own crystal.
 - Crystals fade away after 3 seconds, and you can cast one about every 0.6 seconds.
 - If both players go out at the same moment, the round is a draw and is replayed.

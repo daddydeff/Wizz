@@ -35,6 +35,7 @@ class PreloadScene extends Phaser.Scene {
   create() {
     this.createAnimations();
     this.createSparkTexture();
+    this.createMistTexture();
     this.game.muted = localStorage.getItem(MUTE_KEY) === "1";
     this.sound.mute = this.game.muted;
 
@@ -76,6 +77,16 @@ class PreloadScene extends Phaser.Scene {
       .fillStyle(0xffffff)
       .fillRect(0, 0, 2, 2)
       .generateTexture("spark", 2, 2);
+  }
+
+  // A soft white puff for the mist around crystals, tinted when used.
+  // Stacked see-through circles make it thickest in the middle.
+  createMistTexture() {
+    const graphics = this.make.graphics({ add: false });
+    [8, 6, 4, 2].forEach((radius) =>
+      graphics.fillStyle(0xffffff, 0.25).fillCircle(8, 8, radius)
+    );
+    graphics.generateTexture("mist", 16, 16);
   }
 }
 
