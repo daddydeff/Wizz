@@ -2,6 +2,8 @@
 
 A two-player wizard duel, made with [Phaser 3](https://phaser.io/). Both players share one keyboard, play against each other from two computers in **Online** mode, or one player plays alone against the computer in **VS CPU** mode.
 
+**Play it in your browser: https://daddydeff.github.io/Wizz/**
+
 ## How to play
 
 Flap around the arena and cast crystals. If your rival touches your crystal, or flies off any edge of the screen, you win the round. The first player to win 3 rounds wins the match.
@@ -33,6 +35,8 @@ npm ci
 npm run dev      # http://localhost:8080, reloads when you save
 npm run build    # production build in build/
 ```
+
+Every push to `master` builds the game and publishes it to GitHub Pages (`.github/workflows/pages.yml`).
 
 ## Art tools
 
