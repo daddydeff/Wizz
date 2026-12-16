@@ -17,6 +17,12 @@ const COOLDOWN_BAR = { width: 48, height: 8, gap: 14 };
 // A player is out once the centre of their body is this far past an edge.
 // Raise it to make the arena more forgiving, lower it to make it harsher.
 const EDGE_GRACE = 0;
+// Online: how often the host sends where both wizards are, in ms
+const STATE_INTERVAL = 40;
+// Online: a guest further than this from the host's position jumps
+// straight there; closer, it slides part of the way each update
+const SNAP_DISTANCE = 80;
+const CORRECTION = 0.5;
 
 // Both players work the same way; only these settings differ.
 // crystalSide: -1 places crystals to the left, 1 to the right.
@@ -55,14 +61,29 @@ class PlayScene extends BaseScene {
 
   // data comes from scene.restart() between rounds; starting the scene
   // from the menu passes only the mode, which begins a new match.
-  // mode: "pvp" for two players, "cpu" for player 1 against the computer
+  // mode: "pvp" for two players, "cpu" for player 1 against the computer,
+  // "online" for two computers. Online, the host plays player 1 and runs
+  // the game; the guest plays player 2, sends its key presses to the host
+  // and shows what the host tells it.
   init(data) {
     this.mode = data.mode || "pvp";
     this.difficulty = data.difficulty || "medium";
+    this.role = data.role || null; // "host" or "guest" online
+    this.session = data.session || null;
     this.score = data.score || { p1: 0, p2: 0 };
     this.round = data.round || 1;
     this.roundActive = false; // players can move
     this.roundOver = false; // the round has been decided
+    this.matchOver = false;
+    this.nextStateAt = 0;
+  }
+
+  get isHost() {
+    return this.role === "host";
+  }
+
+  get isGuest() {
+    return this.role === "guest";
   }
 
   create() {
@@ -73,12 +94,14 @@ class PlayScene extends BaseScene {
     this.players = PLAYERS.map((def) => this.createPlayer(def));
     this.players.forEach((player) => {
       // Touching the other player's crystal loses the round;
-      // you can pass through your own
-      this.physics.add.overlap(player.crystal, this.opponentOf(player).sprite, () =>
-        this.endRound(player, "crystal")
-      );
+      // you can pass through your own. Online, only the host decides.
+      if (!this.isGuest) {
+        this.physics.add.overlap(player.crystal, this.opponentOf(player).sprite, () =>
+          this.endRound(player, "crystal")
+        );
+      }
       // In VS CPU mode the computer plays player 2, so J/L/K do nothing
-      if (!this.isCpu(player)) this.handleInputs(player);
+      if (this.isLocal(player)) this.handleInputs(player);
     });
     this.cpu =
       this.mode === "cpu"
@@ -98,19 +121,134 @@ class PlayScene extends BaseScene {
     });
 
     this.createScoreText();
-    ["ESC", "P"].forEach((key) =>
-      this.input.keyboard.on(`keydown-${key}`, () => this.pauseGame())
-    );
+    if (this.session) {
+      // Online the game can't pause for one player: Esc leaves instead
+      this.input.keyboard.on("keydown-ESC", () => this.goBack());
+      this.listenToSession();
+    } else {
+      ["ESC", "P"].forEach((key) =>
+        this.input.keyboard.on(`keydown-${key}`, () => this.pauseGame())
+      );
+    }
 
-    this.startCountdown();
+    if (!this.roundOver) this.startCountdown();
+  }
+
+  // Online
+
+  listenToSession() {
+    const { session } = this;
+    // It may have dropped while the scene was restarting
+    if (session.closed) {
+      this.connectionLost();
+      return;
+    }
+    session.onMessage = (msg) =>
+      this.isHost ? this.handleGuestMessage(msg) : this.handleHostMessage(msg);
+    session.onClose = () => this.connectionLost();
+    this.events.once("shutdown", () => {
+      session.onMessage = null;
+      session.onClose = null;
+    });
+  }
+
+  // Only the host sends: what happened in its game, for the guest to show
+  broadcast(msg) {
+    if (this.isHost) this.session.send(msg);
+  }
+
+  // The guest's key presses, played as player 2
+  handleGuestMessage(msg) {
+    if (msg.t !== "input") return;
+    const guest = this.players[1];
+    if (msg.action === "flap") this.flap(guest, msg.dir);
+    else if (msg.action === "attack") this.attack(guest);
+    else if (msg.action === "rematch" && this.matchOver) this.restartWith(this.modeData);
+  }
+
+  handleHostMessage(msg) {
+    const player = this.players.find((p) => p.id === msg.id);
+    switch (msg.t) {
+      case "state":
+        this.applyState(msg.p);
+        break;
+      case "flap":
+        this.showFlap(player, msg.dir);
+        break;
+      case "attack":
+        this.showAttack(player, msg.x, msg.y);
+        break;
+      case "endRound":
+        this.endRound(player || null, msg.cause);
+        break;
+      case "restart":
+        this.scene.restart({ ...this.modeData, score: msg.score, round: msg.round });
+        break;
+      default:
+    }
+  }
+
+  sendState() {
+    this.broadcast({
+      t: "state",
+      p: this.players.map(({ sprite }) => [
+        Math.round(sprite.x),
+        Math.round(sprite.y),
+        Math.round(sprite.body.velocity.x),
+        Math.round(sprite.body.velocity.y),
+      ]),
+    });
+  }
+
+  // Move both wizards toward where the host has them. Physics keeps
+  // running on the guest, so they move smoothly between updates.
+  applyState(positions) {
+    positions.forEach(([x, y, vx, vy], i) => {
+      const { sprite } = this.players[i];
+      const far = Phaser.Math.Distance.Between(sprite.x, sprite.y, x, y) > SNAP_DISTANCE;
+      const t = far ? 1 : CORRECTION;
+      sprite.body.reset(
+        Phaser.Math.Linear(sprite.x, x, t),
+        Phaser.Math.Linear(sprite.y, y, t)
+      );
+      sprite.body.setVelocity(vx, vy);
+    });
+  }
+
+  connectionLost() {
+    this.roundActive = false;
+    this.roundOver = true;
+    this.physics.pause();
+    this.time.removeAllEvents();
+    this.showBanner("Connection\nlost");
+    this.time.delayedCall(2000, () => this.scene.start("MenuScene"));
+  }
+
+  goBack() {
+    if (this.session) this.session.close();
+    super.goBack();
+  }
+
+  // The host starts the next round or match, for both players
+  restartWith(data) {
+    if (this.isGuest) return;
+    this.broadcast({ t: "restart", score: data.score, round: data.round });
+    this.scene.restart(data);
   }
 
   update(time, delta) {
     this.bgScrollX += (BG_SCROLL_SPEED * delta) / 1000;
     this.background.tilePositionX = this.bgScrollX;
 
+    if (this.isHost && time >= this.nextStateAt) {
+      this.nextStateAt = time + STATE_INTERVAL;
+      this.sendState();
+    }
+
     if (!this.roundActive) return;
     this.players.forEach((player) => this.updateCooldownBar(player));
+    // Online, only the host decides who is out
+    if (this.isGuest) return;
     const out = this.players.filter((player) => this.isOutOfBounds(player));
     if (out.length === 2) this.endRound(null, "edge");
     else if (out.length === 1) this.endRound(this.opponentOf(out[0]), "edge");
@@ -144,6 +282,12 @@ class PlayScene extends BaseScene {
     return this.mode === "cpu" && player.id === "p2";
   }
 
+  // Played with this computer's keyboard
+  isLocal(player) {
+    if (this.mode === "online") return player.id === (this.isHost ? "p1" : "p2");
+    return !this.isCpu(player);
+  }
+
   // The name shown in banners: the computer is called "CPU"
   nameOf(player) {
     return this.isCpu(player) ? "CPU" : PLAYER_COLORS[player.id].name;
@@ -151,7 +295,12 @@ class PlayScene extends BaseScene {
 
   // Passed to scene.restart() so the next round or match keeps the mode
   get modeData() {
-    return { mode: this.mode, difficulty: this.difficulty };
+    return {
+      mode: this.mode,
+      difficulty: this.difficulty,
+      role: this.role,
+      session: this.session,
+    };
   }
 
   opponentOf(player) {
@@ -176,17 +325,36 @@ class PlayScene extends BaseScene {
   }
 
   handleInputs(player) {
-    const { keys } = player.def;
+    // Online each computer has one wizard, so both key sets work for it
+    const keySets = this.session ? PLAYERS.map((def) => def.keys) : [player.def.keys];
+    // The guest's presses go to the host, which plays them
+    const flap = (dir) =>
+      this.isGuest
+        ? this.session.send({ t: "input", action: "flap", dir })
+        : this.flap(player, dir);
+    const attack = () =>
+      this.isGuest
+        ? this.session.send({ t: "input", action: "attack" })
+        : this.attack(player);
+
     const keyboard = this.input.keyboard;
-    keyboard.on(`keydown-${keys.left}`, () => this.flap(player, -1));
-    keyboard.on(`keydown-${keys.right}`, () => this.flap(player, 1));
-    keyboard.on(`keydown-${keys.attack}`, () => this.attack(player));
+    keySets.forEach((keys) => {
+      keyboard.on(`keydown-${keys.left}`, () => flap(-1));
+      keyboard.on(`keydown-${keys.right}`, () => flap(1));
+      keyboard.on(`keydown-${keys.attack}`, () => attack());
+    });
   }
 
   // dir: -1 for left, 1 for right
   flap(player, dir) {
     if (!this.roundActive) return;
     player.sprite.body.setVelocity(dir * FLAP_VELOCITY.x, FLAP_VELOCITY.y);
+    this.showFlap(player, dir);
+    this.broadcast({ t: "flap", id: player.id, dir });
+  }
+
+  // What a flap looks and sounds like (the guest only does this part)
+  showFlap(player, dir) {
     this.setFacing(player, dir > 0 ? "right" : "left");
     player.sprite.play(`${player.id}-idle`, true);
     this.sound.play("birdFlap", { detune: player.def.detune });
@@ -194,8 +362,15 @@ class PlayScene extends BaseScene {
 
   attack(player) {
     if (!this.roundActive || this.time.now < player.nextAttackAt) return;
-    player.nextAttackAt = this.time.now + ATTACK_COOLDOWN;
+    const x = player.sprite.x + player.def.crystalSide * CRYSTAL_DISTANCE;
+    const y = player.sprite.y;
+    this.showAttack(player, x, y);
+    this.broadcast({ t: "attack", id: player.id, x: Math.round(x), y: Math.round(y) });
+  }
 
+  // x, y: where the crystal goes
+  showAttack(player, x, y) {
+    player.nextAttackAt = this.time.now + ATTACK_COOLDOWN;
     this.sound.play("blockPlaced", { detune: player.def.detune });
     // attack.png is drawn facing right: turn toward the crystal
     player.sprite.setFlipX(player.def.crystalSide < 0);
@@ -205,7 +380,7 @@ class PlayScene extends BaseScene {
       this.setFacing(player, player.facing);
     });
 
-    this.placeCrystal(player);
+    this.placeCrystal(player, x, y);
   }
 
   // Fills up while the attack recharges, then flashes when it is ready
@@ -312,10 +487,8 @@ class PlayScene extends BaseScene {
     return crystal;
   }
 
-  placeCrystal(player) {
-    const { crystal, sprite } = player;
-    const x = sprite.x + player.def.crystalSide * CRYSTAL_DISTANCE;
-    const y = sprite.y;
+  placeCrystal(player, x, y) {
+    const { crystal } = player;
 
     // A crystal still standing vanishes in a puff when it is moved
     if (crystal.body.enable) this.puffMist(crystal, crystal.x, crystal.y);
@@ -391,9 +564,15 @@ class PlayScene extends BaseScene {
         .setOrigin(0.5);
     });
 
-    if (this.mode === "cpu") {
+    const label =
+      this.mode === "cpu"
+        ? "VS CPU"
+        : this.session
+        ? `Online · You are ${PLAYER_COLORS[this.isHost ? "p1" : "p2"].name}`
+        : null;
+    if (label) {
       this.add
-        .text(cx, y + 48, "VS CPU", textStyle({ fontSize: "30px", strokeThickness: 6 }))
+        .text(cx, y + 48, label, textStyle({ fontSize: "30px", strokeThickness: 6 }))
         .setOrigin(0.5);
     }
   }
@@ -437,6 +616,7 @@ class PlayScene extends BaseScene {
     if (this.roundOver) return;
     this.roundOver = true;
     this.roundActive = false;
+    this.broadcast({ t: "endRound", id: winner ? winner.id : null, cause });
 
     this.sound.play(cause === "crystal" ? "blockHit" : "wallHit");
     this.cameras.main.shake(250, 0.012);
@@ -448,7 +628,7 @@ class PlayScene extends BaseScene {
     if (!winner) {
       this.showBanner("Draw!");
       this.time.delayedCall(1500, () =>
-        this.scene.restart({ ...this.modeData, score: this.score, round: this.round })
+        this.restartWith({ ...this.modeData, score: this.score, round: this.round })
       );
       return;
     }
@@ -464,7 +644,7 @@ class PlayScene extends BaseScene {
     const { text } = PLAYER_COLORS[winner.id];
     this.showBanner(`${this.nameOf(winner)} wins\nthe round!`, text);
     this.time.delayedCall(1500, () => {
-      this.scene.restart({ ...this.modeData, score: this.score, round: this.round + 1 });
+      this.restartWith({ ...this.modeData, score: this.score, round: this.round + 1 });
     });
   }
 
@@ -485,6 +665,7 @@ class PlayScene extends BaseScene {
   }
 
   endMatch(winner) {
+    this.matchOver = true;
     const { text } = PLAYER_COLORS[winner.id];
     this.showBanner(`${this.nameOf(winner)} wins!\n${this.score.p1} - ${this.score.p2}`, text);
     this.add
@@ -496,8 +677,12 @@ class PlayScene extends BaseScene {
       )
       .setOrigin(0.5);
 
-    // No score, so init() starts a fresh match in the same mode
-    this.input.keyboard.once("keydown-ENTER", () => this.scene.restart(this.modeData));
+    // No score, so init() starts a fresh match in the same mode.
+    // Online either player can ask; the host starts it.
+    this.input.keyboard.once("keydown-ENTER", () => {
+      if (this.isGuest) this.session.send({ t: "input", action: "rematch" });
+      else this.restartWith(this.modeData);
+    });
   }
 
   pauseGame() {

@@ -31,6 +31,7 @@ class PauseScene extends BaseScene {
       y: this.screenCenter[1] + 10,
     });
     this.highlightMenuItem(0);
+    this.createVolumeSlider(this.screenCenter[0] - 90, this.screenCenter[1] + 230);
 
     ["ESC", "P"].forEach((key) =>
       this.input.keyboard.on(`keydown-${key}`, () => this.resumeGame())

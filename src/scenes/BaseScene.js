@@ -1,5 +1,5 @@
 import Phaser from "phaser";
-import { MUTE_KEY } from "./PreloadScene";
+import { MUTE_KEY, VOLUME_KEY } from "./PreloadScene";
 import { TEXT_STYLE, HOVER_STYLE, textStyle } from "./textStyles";
 
 // Options a scene can pass in its config:
@@ -67,6 +67,87 @@ class BaseScene extends Phaser.Scene {
     this.sound.mute = muted;
     localStorage.setItem(MUTE_KEY, muted ? "1" : "0");
     this.showToast(muted ? "Sound off" : "Sound on");
+    if (this.refreshVolumeSlider) this.refreshVolumeSlider();
+  }
+
+  // Changing the volume also turns muted sound back on
+  setVolume(volume) {
+    const value = Phaser.Math.Clamp(Math.round(volume * 20) / 20, 0, 1);
+    this.game.volume = value;
+    this.sound.volume = value;
+    localStorage.setItem(VOLUME_KEY, String(value));
+    if (this.game.muted && value > 0) {
+      this.game.muted = false;
+      this.sound.mute = false;
+      localStorage.setItem(MUTE_KEY, "0");
+    }
+    if (this.refreshVolumeSlider) this.refreshVolumeSlider();
+  }
+
+  // A volume slider whose track starts at (x, y). Drag or click it, or
+  // use Left/Right. A click plays on release so you hear the new level.
+  createVolumeSlider(x, y, width = 220) {
+    const height = 14;
+    const label = this.add
+      .text(x - 16, y, "Volume", textStyle({ fontSize: "34px", strokeThickness: 6 }))
+      .setOrigin(1, 0.5);
+    const percent = this.add
+      .text(x + width + 16, y, "", textStyle({ fontSize: "34px", strokeThickness: 6 }))
+      .setOrigin(0, 0.5);
+    const graphics = this.add.graphics();
+
+    this.refreshVolumeSlider = () => {
+      const { volume, muted } = this.game;
+      const filled = Math.round(width * volume);
+      const knobX = x + filled;
+      graphics
+        .clear()
+        // the dark outline colour of the text
+        .fillStyle(0x0b2540)
+        .fillRect(x - 4, y - height / 2 - 4, width + 8, height + 8)
+        .fillStyle(0x3a2458)
+        .fillRect(x, y - height / 2, width, height)
+        .fillStyle(muted ? 0x7a6a8a : 0xc79bff)
+        .fillRect(x, y - height / 2, filled, height)
+        .fillStyle(0x0b2540)
+        .fillRect(knobX - 9, y - 17, 18, 34)
+        .fillStyle(muted ? 0xb8a9c6 : 0xe9d6f2)
+        .fillRect(knobX - 6, y - 14, 12, 28);
+      percent.setText(muted ? "Muted" : `${Math.round(volume * 100)}%`);
+      label.setAlpha(muted ? 0.6 : 1);
+    };
+    this.refreshVolumeSlider();
+
+    // A taller invisible area over the track, easier to grab
+    const area = this.add
+      .zone(x - 12, y, width + 24, 44)
+      .setOrigin(0, 0.5)
+      .setInteractive({ useHandCursor: true });
+    let dragging = false;
+    const setFromPointer = (pointer) => this.setVolume((pointer.x - x) / width);
+    area.on("pointerdown", (pointer) => {
+      dragging = true;
+      setFromPointer(pointer);
+    });
+    this.input.on("pointermove", (pointer) => {
+      if (dragging && pointer.isDown) setFromPointer(pointer);
+    });
+    this.input.on("pointerup", () => {
+      if (!dragging) return;
+      dragging = false;
+      this.sound.play("click");
+    });
+
+    const step = (amount) => {
+      this.setVolume(this.game.volume + amount);
+      this.sound.play("click");
+    };
+    this.input.keyboard.on("keydown-LEFT", () => step(-0.1));
+    this.input.keyboard.on("keydown-RIGHT", () => step(0.1));
+
+    this.events.once("shutdown", () => {
+      this.refreshVolumeSlider = null;
+    });
   }
 
   // A short message at the bottom of the screen that fades away

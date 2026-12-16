@@ -10,6 +10,7 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "peerjs": "^1.5.5",
     "phaser": "^3.24.1",
     "webpack-merge": "^5.1.4"
   },

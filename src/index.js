@@ -5,6 +5,7 @@ import PreloadScene from "./scenes/PreloadScene";
 import TutorialScene from "./scenes/TutorialScene";
 import CreditsScene from "./scenes/CreditsScene";
 import PauseScene from "./scenes/PauseScene";
+import OnlineScene from "./scenes/OnlineScene";
 
 // The size bg.png and TitleScreen.png were drawn at. The canvas is scaled
 // to fit the browser window.
@@ -23,6 +24,7 @@ const Scenes = [
   TutorialScene,
   CreditsScene,
   PauseScene,
+  OnlineScene,
 ];
 
 const createScene = (Scene) => new Scene(SHARED_CONFIG);

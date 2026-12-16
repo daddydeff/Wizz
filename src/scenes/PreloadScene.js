@@ -1,6 +1,8 @@
 import Phaser from "phaser";
 
 const MUTE_KEY = "wizz-muted";
+const VOLUME_KEY = "wizz-volume";
+const DEFAULT_VOLUME = 0.8;
 
 class PreloadScene extends Phaser.Scene {
   constructor() {
@@ -9,7 +11,10 @@ class PreloadScene extends Phaser.Scene {
 
   preload() {
     this.load.image("bg", "assets/bg.png");
-    this.load.image("titleScreen", "assets/TitleScreen.png");
+    // Made from TitleScreen.png by tools/title_background.py; the menu
+    // draws the logo (tools/logo.py) on top so it can shine
+    this.load.image("titleBackground", "assets/TitleBackground.png");
+    this.load.image("logo", "assets/Logo.png");
     this.load.image("back", "assets/back.png");
     // Magic crystals placed by attacks
     this.load.image("p1-crystal", "assets/crystal_purple.png");
@@ -38,6 +43,9 @@ class PreloadScene extends Phaser.Scene {
     this.createMistTexture();
     this.game.muted = localStorage.getItem(MUTE_KEY) === "1";
     this.sound.mute = this.game.muted;
+    const saved = parseFloat(localStorage.getItem(VOLUME_KEY));
+    this.game.volume = Number.isFinite(saved) ? Phaser.Math.Clamp(saved, 0, 1) : DEFAULT_VOLUME;
+    this.sound.volume = this.game.volume;
 
     // Text drawn before the font loads would use a fallback font
     document.fonts
@@ -90,5 +98,5 @@ class PreloadScene extends Phaser.Scene {
   }
 }
 
-export { MUTE_KEY };
+export { MUTE_KEY, VOLUME_KEY };
 export default PreloadScene;
